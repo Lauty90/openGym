@@ -5,6 +5,7 @@ import { ALL_TOOLS } from './server.js'
 import { withProfile } from './state.js'
 import { createRemoteProfile } from './remote.js'
 import { tokensEqual } from './tokens-equal.js'
+import { clientAddress } from './client-address.js'
 
 const TOOLS = Object.fromEntries(ALL_TOOLS.map(t => [t.name, t]))
 
@@ -22,7 +23,7 @@ function windowCounter(max, ms, now = Date.now) {
   }
 }
 
-const clientOf = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',').pop().trim() || 'unknown'
+const clientOf = req => clientAddress(req) || 'unknown'
 
 function coachSecret() {
   return String(process.env.COACH_API_TOKEN || '').trim()

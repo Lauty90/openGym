@@ -8,7 +8,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createMcpHandler } from '../mcp/src/http.js'
 import { createCoachRest } from '../mcp/src/coach-rest.js'
-import { proxyHeaders } from './proxy-headers.mjs'
+import { applyClientHeaders, proxyHeaders } from './proxy-headers.mjs'
 
 const ROOT = process.env.OPENGYM_ROOT || '/app'
 const API_DIR = process.env.API_DIR || path.join(ROOT, 'api')
@@ -128,8 +128,10 @@ const server = http.createServer((req, res) => {
   }
   const pathname = url.pathname.replace(/\/+$/, '') || '/'
   const done = fn => { fn(req, res).catch(e => { console.error(e?.message || e); if (!res.headersSent) { res.writeHead(500); res.end() } }) }
-  if (pathname === '/mcp' || pathname === '/mcp/health') return done(mcp)
-  if (pathname === '/api/coach' || pathname.startsWith('/api/coach/')) return done(coach)
+  if (pathname === '/mcp' || pathname === '/mcp/health' || pathname === '/api/coach' || pathname.startsWith('/api/coach/')) {
+    applyClientHeaders(req)
+    return done(pathname.startsWith('/api/coach') ? coach : mcp)
+  }
   if (pathname.startsWith('/api') || pathname.startsWith('/.well-known')) return proxy(req, res)
   return serveStatic(req, res, pathname)
 })

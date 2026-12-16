@@ -6,7 +6,8 @@ set -eu
 if [ "$(id -u)" = 0 ]; then
   data="${DATA_DIR:-/data}"
   mkdir -p "$data"
-  if ! chown -R opengym:opengym "$data"; then
+  # -h: do not follow a symlink out of the volume. BusyBox chown supports it.
+  if ! chown -R -h opengym:opengym "$data"; then
     echo "could not give $data to opengym" >&2
     exit 1
   fi

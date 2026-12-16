@@ -20,6 +20,7 @@ import { buildServer, VERSION } from './server.js'
 import { withProfile } from './state.js'
 import { createRemoteProfile } from './remote.js'
 import { tokensEqual } from './tokens-equal.js'
+import { clientAddress } from './client-address.js'
 
 export const MAX_BODY = 1024 * 1024
 // api/oauth.js DEFAULT_SCOPE (the api is not a dependency of this package), plus a refresh token.
@@ -59,7 +60,7 @@ export function createMcpHandler({
   const cache = new Map()
   const IDLE = 10 * 60000
   const refused = windowCounter(30, 60000, now)   // failed sign-ins per client address
-  const clientOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim()
+  const clientOf = req => clientAddress(req) || 'unknown'
 
   const send = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers })
