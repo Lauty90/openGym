@@ -1,0 +1,12 @@
+# Railway: one service from railway/Dockerfile. The volume and env vars are in docs/RAILWAY.md.
+# docker compose does not read this file.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "railway/Dockerfile"
+
+[deploy]
+healthcheckPath = "/api/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
