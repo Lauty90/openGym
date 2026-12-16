@@ -17,17 +17,15 @@ export function coachToken() {
   return String(process.env.COACH_API_TOKEN || '').trim();
 }
 
-/** Constant-time string compare. False when `expected` is empty (the feature is off). */
+/** Constant-time compare of the SHA-256 of both strings, so a length check cannot
+ *  leak how long the secret is. The same function is in mcp/src/tokens-equal.js
+ *  (that image does not contain this file). False when `expected` is empty. */
 export function tokensEqual(presented, expected) {
-  const b = Buffer.from(String(expected ?? ''), 'utf8');
-  if (b.length === 0) return false;
-  const a = Buffer.from(String(presented ?? ''), 'utf8');
-  const len = Math.max(a.length, b.length);
-  const aa = Buffer.alloc(len);
-  const bb = Buffer.alloc(len);
-  a.copy(aa);
-  b.copy(bb);
-  return crypto.timingSafeEqual(aa, bb) && a.length === b.length;
+  const exp = String(expected ?? '');
+  if (exp.length === 0) return false;
+  const ha = crypto.createHash('sha256').update(String(presented ?? ''), 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(exp, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
 }
 
 /** The profile the coach token acts as: COACH_UID, otherwise the only profile, otherwise the earliest. */

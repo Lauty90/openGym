@@ -162,6 +162,25 @@ describe.skipIf(!HAVE_API)('coach token over REST and MCP', () => {
     expect(names).not.toContain('log_workout')
   })
 
+  test('thirty wrong bearers a minute are refused, then 429', async () => {
+    const { createCoachRest } = await import('../src/coach-rest.js')
+    const s = await listen(createCoachRest({ apiUrl: apiBase }))
+    const url = `http://127.0.0.1:${s.address().port}/api/coach/routines`
+    try {
+      for (let i = 0; i < 30; i++) {
+        const r = await fetch(url, { headers: { Authorization: 'Bearer wrong-' + i } })
+        expect(r.status).toBe(401)
+      }
+      const blocked = await fetch(url, { headers: { Authorization: 'Bearer wrong-again' } })
+      expect(blocked.status).toBe(429)
+      expect(blocked.headers.get('retry-after')).toBeTruthy()
+      const ok = await fetch(url, { headers: auth(TOKEN) })
+      expect(ok.status).toBe(200)
+    } finally {
+      s.close()
+    }
+  })
+
   test('with the token unset the REST routes are off', async () => {
     const { createCoachRest } = await import('../src/coach-rest.js')
     delete process.env.COACH_API_TOKEN

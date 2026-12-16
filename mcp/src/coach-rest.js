@@ -8,6 +8,22 @@ import { tokensEqual } from './tokens-equal.js'
 
 const TOOLS = Object.fromEntries(ALL_TOOLS.map(t => [t.name, t]))
 
+/** Same window as the MCP handler's refused-bearer counter (http.js): 30 misses a minute. */
+function windowCounter(max, ms, now = Date.now) {
+  const m = new Map()
+  return {
+    take(key) {
+      let e = m.get(key)
+      if (!e || now() - e.start >= ms) { e = { start: now(), n: 0 }; if (m.size > 10000) m.clear() }
+      e.n++
+      m.set(key, e)
+      return e.n > max ? Math.max(1, Math.ceil((e.start + ms - now()) / 1000)) : 0
+    },
+  }
+}
+
+const clientOf = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',').pop().trim() || 'unknown'
+
 function coachSecret() {
   return String(process.env.COACH_API_TOKEN || '').trim()
 }
@@ -69,8 +85,9 @@ function statusOf(result, err) {
 }
 
 /** Request handler for /api/coach/*. `fetchImpl` is for tests. */
-export function createCoachRest({ apiUrl = process.env.OPENGYM_API_URL || 'http://127.0.0.1:3000', fetchImpl } = {}) {
+export function createCoachRest({ apiUrl = process.env.OPENGYM_API_URL || 'http://127.0.0.1:3000', fetchImpl, now = Date.now } = {}) {
   const base = String(apiUrl).replace(/\/+$/, '')
+  const refused = windowCounter(30, 60000, now)
 
   async function call(name, params) {
     const token = coachSecret()
@@ -82,10 +99,12 @@ export function createCoachRest({ apiUrl = process.env.OPENGYM_API_URL || 'http:
   return async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const path = (url.pathname.replace(/\/+$/, '') || '/')
-    if (!path.startsWith('/api/coach')) return send(res, 404, { error: 'not found' })
+    if (path !== '/api/coach' && !path.startsWith('/api/coach/')) return send(res, 404, { error: 'not found' })
     const secret = coachSecret()
     if (!secret) return send(res, 404, { error: 'coach api is off' })
     if (!tokensEqual(bearer(req), secret)) {
+      const wait = refused.take(clientOf(req))
+      if (wait) return send(res, 429, { error: 'too many refused requests, try again later' }, { 'Retry-After': String(wait) })
       return send(res, 401, { error: 'token not accepted', code: 'token-invalid' }, { 'WWW-Authenticate': 'Bearer error="invalid_token"' })
     }
 

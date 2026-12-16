@@ -14,6 +14,8 @@ browser  →  Railway HTTPS  →  :$PORT  front (railway/front.mjs)
 ```
 
 Start command: the image's `CMD`, `node railway/front.mjs`. Leave Railway's start command empty.
+The process starts as root only long enough to give `/data` to the user `opengym`, then
+runs as that user. The in-app Coach runtime is not in this image.
 
 ## Volume
 
@@ -63,7 +65,7 @@ The ones that matter here:
 | `COACH_UID` | Profile id the token acts as. Unset: the only profile, or the earliest if there are several. |
 | `CLOSED_SIGNUP` | `1` refuses new profiles once one exists. The first profile can still be created. Sign-in keeps working. Default off. |
 | `ALLOW_GUEST` | `0` hides "Continue without account". Guest data never reaches the server, but on a public URL the button is the wrong door. |
-| `TRUST_PROXY` | The front sets this to `1` when you leave it unset, so the API trusts Railway's `X-Forwarded-For`. |
+| `TRUST_PROXY` | The front sets this to `1` when you leave it unset. It then sends one `X-Forwarded-For` entry, the last hop Railway appended (or the socket peer when there is none), and drops `X-Real-IP` and `CF-Connecting-IP`. |
 | `API_PORT` | Port the API uses inside the container. Default `3000`. Only the front can reach it. |
 | `API_TOKENS` | Leave on (the default). `off` removes `/api/token/*`, which is how the coach reads and writes. |
 | `TOKEN_READS_PER_MIN` | Reads per token per minute. Default 120. The coach token counts as one token. |

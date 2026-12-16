@@ -8,6 +8,10 @@ The bearer is `COACH_API_TOKEN`. Unset, `/api/coach` answers 404 and `/mcp` acce
 scoped tokens from Settings (`ogt_…`, [API_TOKENS.md](API_TOKENS.md)). The value is compared in
 constant time and is never logged.
 
+It is not stored, and it is not a session. Sign out everywhere, a new password, and removing
+passkeys do not revoke it. To revoke it, change or delete `COACH_API_TOKEN` and redeploy. The
+previous value keeps working until that deploy is the one serving requests.
+
 It acts as one profile: `COACH_UID` if set, otherwise the only profile, otherwise the earliest.
 A disabled profile is not used.
 

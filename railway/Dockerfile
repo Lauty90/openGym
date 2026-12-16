@@ -23,9 +23,13 @@ COPY mcp/package.json mcp/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM node:26-alpine
-# The API's privilege drop looks for this user even when the in-app Coach is off.
+# `coach` is the user the API looks for before an in-app Coach job. This image does not
+# ship that runtime, and the server itself runs as `opengym` (entrypoint.sh), not as root
+# and not as `coach` (that user is kept away from /data on purpose).
 RUN apk upgrade --no-cache \
+ && apk add --no-cache su-exec \
  && adduser -D -H -s /sbin/nologin coach \
+ && adduser -D -H -s /sbin/nologin opengym \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 WORKDIR /app
@@ -38,7 +42,10 @@ COPY frontend/package.json /app/frontend/package.json
 COPY frontend/src/lib/ /app/frontend/src/lib/
 COPY --from=web /app/frontend/dist/ /app/web/
 COPY catalogue/media/ /app/web/exercise-media/
-COPY railway/front.mjs /app/railway/front.mjs
+COPY railway/front.mjs railway/proxy-headers.mjs /app/railway/
+COPY railway/entrypoint.sh /entrypoint.sh
+USER root
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod 755 /entrypoint.sh
 
 ENV NODE_ENV=production
 ENV DATA_DIR=/data
@@ -49,4 +56,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD wget --spider -q "http://127.0.0.1:${PORT:-8080}/api/health" || exit 1
 
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["node", "railway/front.mjs"]

@@ -8,6 +8,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createMcpHandler } from '../mcp/src/http.js'
 import { createCoachRest } from '../mcp/src/coach-rest.js'
+import { proxyHeaders } from './proxy-headers.mjs'
 
 const ROOT = process.env.OPENGYM_ROOT || '/app'
 const API_DIR = process.env.API_DIR || path.join(ROOT, 'api')
@@ -33,7 +34,6 @@ process.env.OPENGYM_API_URL = `http://127.0.0.1:${apiPort}`
 const CSP = process.env.CONTENT_SECURITY_POLICY
   || "default-src 'self'; script-src 'self' 'sha256-AIZA94+ePJUA1DLGgoFzS0TprL/yucvyXR8PgM9r3Ak='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https: http:; worker-src 'self'; manifest-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
-const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer'])
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json',
@@ -100,10 +100,7 @@ function serveStatic(req, res, pathname) {
 }
 
 function proxy(req, res) {
-  const headers = {}
-  for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v
-  if (!headers['x-forwarded-for'] && req.socket.remoteAddress) headers['x-forwarded-for'] = req.socket.remoteAddress
-  if (!headers['x-forwarded-proto']) headers['x-forwarded-proto'] = 'http'
+  const headers = proxyHeaders(req)
   const p = http.request({
     hostname: '127.0.0.1', port: apiPort, path: req.url, method: req.method, headers,
   }, upstream => {
@@ -132,7 +129,7 @@ const server = http.createServer((req, res) => {
   const pathname = url.pathname.replace(/\/+$/, '') || '/'
   const done = fn => { fn(req, res).catch(e => { console.error(e?.message || e); if (!res.headersSent) { res.writeHead(500); res.end() } }) }
   if (pathname === '/mcp' || pathname === '/mcp/health') return done(mcp)
-  if (pathname.startsWith('/api/coach')) return done(coach)
+  if (pathname === '/api/coach' || pathname.startsWith('/api/coach/')) return done(coach)
   if (pathname.startsWith('/api') || pathname.startsWith('/.well-known')) return proxy(req, res)
   return serveStatic(req, res, pathname)
 })

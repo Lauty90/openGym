@@ -125,6 +125,9 @@ const REASONS = {
   'credential-exists': 'that passkey already belongs to a profile',
   'invite-invalid': 'the invite code was used or revoked in the meantime',
   'invite-rejected': 'wrong or already-used invite code',
+  'signup-closed': 'new profiles are closed on this server',
+  // COACH_API_TOKEN matched, and the profile it should act as is missing or disabled.
+  'coach-no-profile': 'the coach token is set but that profile is not available',
   'code-invalid': 'wrong or expired pairing code',
   'user-unavailable': 'the profile behind the code is disabled or gone',
   'bad-password': 'wrong password',
