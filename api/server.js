@@ -57,6 +57,7 @@ import { nutritionSourceFrom } from './sources/nutrition.js';
 import { createPermissions } from './permissions.js';
 import { createShareLog } from './share-log.js';
 import { createToken, findToken, touchToken, listTokens, revokeTokens, scopedState, mergeScoped, readCategories, ScopeError, TOKEN_CATEGORIES, TOKEN_DAYS, DEFAULT_DAYS, TOKEN_PREFIX } from './tokens.js';
+import { coachFromBearer, coachToken } from './coach-token.js';
 import * as oauth from './oauth.js';
 import { createBudgets, createCodeGuard } from './budgets.js';
 import { libraryConfig, publicLibraryConfig } from './library/config.js';
@@ -80,6 +81,10 @@ const RP_NAME = process.env.RP_NAME || 'openGym';
 // self-hosted instance stays open.
 const ADMIN_UIDS = (process.env.ADMIN_UIDS || '').split(',').map(s => s.trim()).filter(Boolean);
 const INVITE_ONLY = /^(1|true|yes|on)$/i.test(process.env.INVITE_ONLY || '');
+// After the first profile exists, refuse new ones (docs/RAILWAY.md). Off by default, so an
+// existing instance is unchanged. The first profile can still be created: with nobody on the
+// server yet there is no account to sign in to. Login of an existing profile is unaffected.
+const CLOSED_SIGNUP = /^(1|true|yes|on)$/i.test(process.env.CLOSED_SIGNUP || '');
 // The first profile made on an instance with no profiles at all becomes its admin (#328), so a
 // fresh install has someone who can open the admin dashboard without editing ADMIN_UIDS and
 // restarting. Stored on the user record (user.admin), which isAdmin already honours. It is
@@ -197,6 +202,18 @@ function loadDb() {
   }
 }
 let db = loadDb();
+function signupClosed() {
+  return CLOSED_SIGNUP && db.users.length > 0;
+}
+function refuseClosedSignup(req, res) {
+  if (!signupClosed()) return false;
+  audit(req, 'auth.register.denied', { ok: false, msg: 'signup-closed' });
+  json(res, 403, { error: 'new profiles are closed on this server', code: 'signup-closed' });
+  return true;
+}
+if (coachToken().length > 0 && coachToken().length < 16) {
+  console.warn('COACH_API_TOKEN is shorter than 16 characters; use a long random secret');
+}
 db.users = db.users || [];
 db.creds = db.creds || [];
 db.subs = db.subs || [];
@@ -1346,9 +1363,24 @@ function noteTokenRead(t) {
 }
 // The token a request carries, and its profile, or null after answering 401 (or 429). Only the
 // token routes ask this: a token is never a session.
+let coachNoted = false;
 function tokenAuth(req, res) {
   const auth = req.headers.authorization || '';
   const tok = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  // The env bearer (docs/COACH_API.md) is not an ogt_ token and is not stored. A miss falls
+  // through to the Settings tokens. The value itself is never logged.
+  const coach = coachFromBearer(tok, db.users);
+  if (coach?.error) {
+    auditFail(req, 'auth.token.fail', { ok: false, msg: coach.error });
+    json(res, 401, { error: 'coach token is set but that profile is not available', code: 'coach-no-profile' }, { 'WWW-Authenticate': 'Bearer error="invalid_token"' });
+    return null;
+  }
+  if (coach) {
+    const wait = TOKEN_READS.take(coach.row.id);
+    if (wait) { tooMany(res, wait); return null; }
+    if (!coachNoted) { coachNoted = true; console.log(`coach token accepted for profile ${coach.user.id}`); }
+    return coach;
+  }
   const found = tok.startsWith(TOKEN_PREFIX) ? findToken(db, tok, uid => db.users.find(u => u.id === uid) || null) : null;
   // A calendar feed's token reads its feed and nothing else (integrations/calendar.js).
   const row = found && !found.kind ? found : null;
@@ -1690,6 +1722,7 @@ const passwordRoutes = {
   // For browsers that cannot make a passkey at all: plain http on a LAN address, some Firefox
   // setups. Same invite rules as /api/register/*, checked again and burned after the hash.
   'POST /api/register/password': async (req, res) => {
+    if (refuseClosedSignup(req, res)) return;
     const body = await readBody(req);
     const name = text(body.name).trim().slice(0, 40);
     if (!name) return json(res, 400, { error: 'name required', code: 'missing' });
@@ -1740,6 +1773,7 @@ const passwordRoutes = {
     }
     // No await from here to the push: nothing can take the address between this check and it.
     if (email && emailTaken(email)) return emailRefused();
+    if (refuseClosedSignup(req, res)) return;
     const created = new Date().toISOString();
     const user = { id: crypto.randomBytes(12).toString('base64url'), name, created, pw: { h, set: created }, ...(email ? { email } : {}) };
     if (inv) { user.invitedBy = inv.code; inv.usedBy = user.id; inv.usedAt = created; }
@@ -2422,7 +2456,7 @@ if (OIDC.enabled) {
     cfg: OIDC, provider: createProvider(OIDC), secure: !!SECURE,
     json, readBody, readSession, sessionOf, audit, auditFail, saveDb, publicUser, requireAdmin,
     db: () => db, sessionCookie, makeSession, claimFirstAdmin, isAdmin, nameTaken, normalizeEmail,
-    inviteOnly: INVITE_ONLY, proveOwner, otherWaysIn: u => passkeyCount(u) + (passwordWayIn(u) ? 1 : 0),
+    inviteOnly: INVITE_ONLY, signupClosed, proveOwner, otherWaysIn: u => passkeyCount(u) + (passwordWayIn(u) ? 1 : 0),
     cookieValues,
     syncRoles: TRAINERS ? (uid, roles) => org.syncClaimRoles(uid, roles) : null,
     throttle: req => { const a = limitAddress(req); return OIDC_BURST.take(a) || ADDR_FAILS.retryAfter('oidc|' + a); },
@@ -2609,6 +2643,7 @@ const routes = {
     // that has no Coach. The key's absence is that answer.
     json(res, 200, {
       invite_only: INVITE_ONLY, allow_guest: ALLOW_GUEST,
+      ...(signupClosed() ? { signup_closed: true } : {}),
       // Whether this request came with a session GET /api/me would accept (the same check). The
       // cookie is HttpOnly, so the app cannot look for itself: a guest's every start asked
       // /api/me only to be told 401, which browsers print in the console as an error. With a
@@ -2659,6 +2694,7 @@ const routes = {
   },
 
   'POST /api/register/options': async (req, res) => {
+    if (refuseClosedSignup(req, res)) return;
     const body = await readBody(req);
     const name = text(body.name).trim().slice(0, 40);
     if (!name) return json(res, 400, { error: 'name required' });
@@ -2719,6 +2755,7 @@ const routes = {
         return json(res, 403, { error: 'invite code is no longer valid, ask for a new one', code: 'invite' });
       }
     }
+    if (refuseClosedSignup(req, res)) return;
     const user = { id: c.uid, name: c.name, created: new Date().toISOString() };
     if (invite) { user.invitedBy = invite.code; invite.usedBy = user.id; invite.usedAt = user.created; }
     claimFirstAdmin(req, user);
@@ -3835,7 +3872,9 @@ server.headersTimeout = 60000;
 // port that was actually bound: with PORT=0 the OS picks one, and a caller that did not choose it
 // (the tests spawn the server that way, and so does anyone running two instances on one box) has
 // no other way to learn it.
-server.listen(PORT, () => console.log(`gym-api on :${server.address().port} (rpID=${RP_ID}, origin=${ORIGIN})`));
+// HOST binds the listener (127.0.0.1 in the Railway container, so only the front can reach it).
+// Unset, the listen is what it has always been: every interface, the port from PORT.
+server.listen({ port: PORT, ...(process.env.HOST ? { host: process.env.HOST } : {}) }, () => console.log(`gym-api on :${server.address().port} (rpID=${RP_ID}, origin=${ORIGIN})`));
 
 // The server's own command for a locked-out owner or admin (#584, recover.js): asked over a local
 // socket only this process's user can open (admin-socket.js explains why not by editing db.json).

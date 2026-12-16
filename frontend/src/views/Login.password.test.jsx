@@ -88,6 +88,13 @@ describe('Login with password sign-in', () => {
     expect(buttons(sheet)).toContain('Create profile')
   })
 
+  it('a closed signup hides creating a profile and still offers passkey sign-in', () => {
+    mocks.config = { signup_closed: true, allow_guest: false }
+    const page = mount(<Login />)
+    expect(buttons(page)).toContain('Sign in with passkey')
+    expect(buttons(page)).not.toContain('Create new profile')
+  })
+
   it('where both work, creating a profile starts on the passkey and switches to a password', () => {
     mocks.config = { password_login: true, invite_only: true }
     const page = mount(<Login />)

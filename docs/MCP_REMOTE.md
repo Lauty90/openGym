@@ -2,7 +2,8 @@
 
 openGym's MCP tools at `https://<your host>/mcp`, for AI assistants that cannot start a process on
 your computer: Claude or ChatGPT on the web and phone, another machine, an agent somewhere else.
-The local stdio server ([mcp/README.md](../mcp/README.md)) keeps working as before.
+The local stdio server ([mcp/README.md](../mcp/README.md)) keeps working as before. A static bearer for one
+profile, and the REST routes next to `/mcp`, are in [COACH_API.md](COACH_API.md).
 
 It is an optional fourth container. It holds no data and no secret: it does not mount `./data`.
 Every request carries a [scoped token](API_TOKENS.md), and every read and write goes through the

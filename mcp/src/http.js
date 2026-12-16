@@ -19,6 +19,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { buildServer, VERSION } from './server.js'
 import { withProfile } from './state.js'
 import { createRemoteProfile } from './remote.js'
+import { tokensEqual } from './tokens-equal.js'
+import { clientAddress } from './client-address.js'
 
 export const MAX_BODY = 1024 * 1024
 // api/oauth.js DEFAULT_SCOPE (the api is not a dependency of this package), plus a refresh token.
@@ -58,7 +60,7 @@ export function createMcpHandler({
   const cache = new Map()
   const IDLE = 10 * 60000
   const refused = windowCounter(30, 60000, now)   // failed sign-ins per client address
-  const clientOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim()
+  const clientOf = req => clientAddress(req) || 'unknown'
 
   const send = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers })
@@ -79,7 +81,7 @@ export function createMcpHandler({
     let hit = cache.get(key)
     if (!hit) {
       if (cache.size > 500) cache.delete(cache.keys().next().value)
-      hit = { remote: createRemoteProfile({ base, token }, fetchImpl ? { fetchImpl } : {}), at: now() }
+      hit = { remote: createRemoteProfile({ base, token, scoped: true }, fetchImpl ? { fetchImpl } : {}), at: now() }
       cache.set(key, hit)
     }
     hit.at = now()
@@ -118,8 +120,12 @@ export function createMcpHandler({
 
     const auth = String(req.headers.authorization || '')
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+    // COACH_API_TOKEN (docs/COACH_API.md) is a second bearer, checked again by the api. Unset,
+    // only ogt_ tokens are accepted, as before. The value is never logged.
+    const coachSecret = String(process.env.COACH_API_TOKEN || '').trim()
+    const coachOk = coachSecret.length > 0 && tokensEqual(token, coachSecret)
     const who = clientOf(req)
-    if (!TOKEN_RE.test(token)) {
+    if (!coachOk && !TOKEN_RE.test(token)) {
       const wait = refused.take(who)
       if (wait) return rpcError(res, 429, 'too many refused requests, try again later', { 'Retry-After': String(wait) })
       return unauthorized(res, token ? 'that is not an openGym API token (ogt_…); a paired session is not taken here' : 'an openGym API token is needed (Authorization: Bearer ogt_…)')

@@ -11,6 +11,7 @@
    passkeys make too — and it is never put into a result or an error message. */
 
 import { currentProfile } from './state.js'
+import { tokensEqual } from './tokens-equal.js'
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 // What a session token is made of (api/server.js makeSession: `uid:exp:ver` and a base64url MAC).
@@ -38,12 +39,18 @@ export function apiBase(raw) {
   return u.origin + u.pathname.replace(/\/+$/, '')
 }
 
-/** Whether a token is a scoped one (Settings → API tokens, api/tokens.js), not a paired session. */
-export const isScoped = token => typeof token === 'string' && token.startsWith('ogt_')
+/** Whether a token is a scoped one (Settings → API tokens, api/tokens.js), not a paired session.
+ *  The coach bearer (COACH_API_TOKEN) is scoped too: it uses the same /api/token routes. */
+export function isScoped(token) {
+  if (typeof token === 'string' && token.startsWith('ogt_')) return true
+  const expected = String(process.env.COACH_API_TOKEN || '').trim()
+  return expected.length > 0 && tokensEqual(token, expected)
+}
 
 /** The routes a token reads and writes the profile through: a scoped token has its own
- *  (/api/token/*, which hand it only its categories); a paired session uses the app's. */
-export const profilePaths = cfg => isScoped(cfg.token)
+ *  (/api/token/*, which hand it only its categories); a paired session uses the app's.
+ *  `scoped` is set by the HTTP server for a bearer it already accepted. */
+export const profilePaths = cfg => (cfg.scoped || isScoped(cfg.token))
   ? { me: '/api/token/me', data: '/api/token/data', rev: '/api/token/data/rev' }
   : { me: '/api/me', data: '/api/data', rev: '/api/data/rev' }
 
@@ -91,7 +98,7 @@ export async function apiFetch(cfg, path, { method = 'GET', body, timeoutMs = TI
   try { data = await res.json() } catch { /* an HTML error page from a proxy: the status says enough */ }
   if (res.ok || res.status === 409) return { status: res.status, body: data }
   if (res.status === 401) {
-    throw fail('EAUTH', isScoped(cfg.token)
+    throw fail('EAUTH', (cfg.scoped || isScoped(cfg.token))
       ? 'the openGym server did not accept this token: it was revoked, it expired, or the profile signed out everywhere. Make a new one in Settings → API tokens.'
       : 'the openGym server did not accept OPENGYM_TOKEN: it expired or was signed out everywhere. Pair again (node mcp/scripts/pair.mjs) and update the config.')
   }

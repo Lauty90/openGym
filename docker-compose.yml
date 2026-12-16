@@ -98,3 +98,6 @@ services:
       - ORIGIN=${ORIGIN:-}
       # The prefix under a subpath deployment, for the sign-in pointer its 401 carries.
       - BASE_PATH=${BASE_PATH:-}
+      # Optional static bearer (docs/COACH_API.md). Empty leaves /mcp on scoped ogt_ tokens only.
+      # The api reads the same value from env_file. Both have to match.
+      - COACH_API_TOKEN=${COACH_API_TOKEN:-}

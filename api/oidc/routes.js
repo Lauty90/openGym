@@ -246,6 +246,10 @@ export function oidcRoutes(d) {
         user.oidc = identity(claims);
         audit(req, 'auth.oidc.link', { user, msg: 'email' });
       } else if (verdict.kind === 'create') {
+        if (typeof d.signupClosed === 'function' && d.signupClosed()) {
+          audit(req, 'auth.oidc.denied', { ok: false, msg: 'signup-closed' });
+          return finishError(res, flow, 'signup-closed');
+        }
         user = { id: rand(12), name: nameFor(claims, n => d.nameTaken(n)), created: new Date(at).toISOString(), oidc: identity(claims) };
         // Synchronous from here to the push, like a passkey sign-up: two first sign-ins racing on
         // an empty instance cannot both become its admin.
